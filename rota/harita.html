@@ -1,0 +1,13 @@
+<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Harita seçimi</title>
+<link rel="stylesheet" href="leaflet.css"><link rel="stylesheet" href="maplibre-gl.css">
+<style>html,body,#map{height:100%;margin:0;background:#111}nav{position:fixed;z-index:1000;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 28px);display:flex;gap:8px;background:#15181df2;padding:8px;border-radius:18px}
+button{flex:1;min-height:48px;border:0;border-radius:12px;background:#252a32;color:#fff;font:600 16px -apple-system,system-ui,sans-serif}button.on{background:#2f7bff}</style></head>
+<body><div id="map"></div><nav><button data-s="liberty">1 · Renkli</button><button data-s="bright">2 · Sade</button><button data-s="dark">3 · Koyu</button></nav>
+<script src="leaflet.js"></script><script src="maplibre-gl.js"></script><script src="leaflet-maplibre-gl.js"></script>
+<script>
+const map=L.map('map',{zoomControl:false}).setView([52.4815,13.4355],16);let layer;
+function pick(s){layer&&map.removeLayer(layer);layer=L.maplibreGL({style:'https://tiles.openfreemap.org/styles/'+s,attribution:'© OpenStreetMap · OpenFreeMap'}).addTo(map);
+document.querySelectorAll('button').forEach(b=>b.className=b.dataset.s===s?'on':'')}
+document.querySelector('nav').onclick=e=>e.target.dataset.s&&pick(e.target.dataset.s);
+pick(location.hash.slice(1)||'liberty');
+</script></body></html>
