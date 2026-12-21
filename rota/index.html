@@ -5,66 +5,94 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Rota">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="apple-touch-icon" href="icon.png">
 <title>Rota</title>
 <link rel="stylesheet" href="leaflet.css">
 <style>
-:root{--bg:#f2f2f7;--card:#fff;--tx:#111114;--sub:#6c6c72;--line:#e3e3e8;--acc:#0066d6;--ok:#1d7f3b;--bad:#c9251d;--badbg:#fdecea}
-@media(prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--tx:#f5f5f7;--sub:#9b9ba1;--line:#2e2e31;--acc:#3b9bff;--ok:#3fd066;--bad:#ff6961;--badbg:#3a1a19}}
-*{box-sizing:border-box;margin:0}
-body{font:17px/1.35 -apple-system,system-ui,sans-serif;background:var(--bg);color:var(--tx);padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 40px);max-width:560px;margin:auto}
-h1{font-size:34px;letter-spacing:-.5px}
-.sub{color:var(--sub);font-size:15px;margin:2px 0 16px}
-.card{background:var(--card);border-radius:16px;padding:14px;margin-bottom:12px}
-textarea,input{width:100%;font:inherit;color:inherit;background:var(--bg);border:0;border-radius:10px;padding:12px}
-button,a.btn{font:600 16px/1 -apple-system,system-ui,sans-serif;min-height:46px;border:0;border-radius:12px;padding:0 14px;background:var(--bg);color:var(--acc);text-decoration:none;display:flex;align-items:center;justify-content:center;flex:1;cursor:pointer}
-.primary{background:var(--acc)!important;color:#fff!important}
+:root{--bg:#252a32;--card:#15181d;--tx:#f5f5f7;--sub:#8e95a1;--line:#ffffff14;--acc:#5b9dff;--ok:#1f8f45;--bad:#ff6961;--badbg:#3a1a19;color-scheme:dark}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+body{font:17px/1.35 -apple-system,system-ui,sans-serif;background:var(--card);color:var(--tx)}
+#app{position:fixed;inset:0;display:flex;flex-direction:column;max-width:560px;margin:auto}
+#mapwrap{flex:1;position:relative;min-height:0;background:#1a232d}#map{position:absolute;inset:0 0 18px 0;background:#1a232d}
+.dark .leaflet-tile{filter:invert(1) hue-rotate(180deg) brightness(.95) contrast(.88) saturate(.7)}
+.leaflet-container .leaflet-control-attribution{background:#000a;color:#aaa;font-size:10px}.leaflet-control-attribution a{color:#9cc2ff}
+:where(svg:not(.leaflet-zoom-animated):not(.leaflet-attribution-flag)){width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+button,a.btn{font:600 16px/1 -apple-system,system-ui,sans-serif;color:var(--acc);min-height:46px;border:0;border-radius:13px;padding:0 14px;background:var(--bg);text-decoration:none;display:flex;align-items:center;justify-content:center;gap:8px;flex:1;cursor:pointer}
 button:disabled{opacity:.45}
-.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-.stop+.warn+.row>*{flex:1 0 40%}
-.stop{display:flex;gap:12px;align-items:flex-start}
-.num{min-width:30px;height:30px;border-radius:15px;background:var(--acc);color:#fff;font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center;padding:0 6px}
-.bad .num{background:var(--bad)}
-.addr{flex:1;overflow-wrap:anywhere}
-.note{font-size:14px;color:var(--sub);margin-top:2px}
-.warn{background:var(--badbg);color:var(--bad);border-radius:10px;padding:8px 10px;font-size:14px;margin-top:8px}
-h2{font-size:20px;margin:22px 0 10px}
-.done .num{background:var(--ok)}.done .addr{color:var(--sub)}
+.f{position:absolute;z-index:1000;flex:none;width:48px;height:48px;min-height:0;padding:0;border-radius:24px;background:#15181df2;border:1px solid var(--line);box-shadow:0 6px 18px #0007}
+#menubtn{left:16px;top:calc(env(safe-area-inset-top) + 12px);color:var(--tx)}
+#layers{right:16px;bottom:98px}#locate{right:16px;bottom:40px}
+#menu{position:absolute;z-index:1001;left:16px;top:calc(env(safe-area-inset-top) + 68px);background:var(--card);border:1px solid var(--line);border-radius:16px;padding:8px;box-shadow:0 10px 30px #0009;min-width:210px}
+#menu button{width:100%;color:var(--bad);background:none}
+#toast{position:absolute;z-index:1002;left:16px;right:16px;top:calc(env(safe-area-inset-top) + 72px);background:#f5f5f7;color:#111;border-radius:14px;padding:12px 14px;font-size:15px;text-align:center;box-shadow:0 8px 24px #0008}
+.sheet{position:relative;z-index:1000;margin-top:-18px;background:var(--card);border-radius:28px 28px 0 0;border-top:1px solid var(--line);box-shadow:0 -8px 30px #0008}
+#plan{height:50%;display:flex;flex-direction:column;padding:0 16px calc(env(safe-area-inset-bottom) + 12px)}
+#app.big #plan{height:86%}
+#app.typing #plan{position:absolute;inset:env(safe-area-inset-top) 0 0 0;height:auto;margin:0}
+#grab{flex:none;min-height:30px;background:none;width:100%}#grab i{width:40px;height:5px;border-radius:3px;background:#4a505a}
+.bar{flex:none;display:flex;align-items:center;gap:6px;background:var(--bg);border-radius:17px;padding:5px 5px 5px 14px;color:var(--sub)}
+textarea{flex:1;min-width:0;height:44px;resize:none;border:0;outline:0;background:none;color:var(--tx);font:inherit;font-size:17px;padding:11px 4px}
+#app.typing textarea{height:30vh}#app.typing .bar{align-items:flex-start}#app.typing .bar>svg{margin-top:11px}
+.bar button{flex:none;width:44px;min-height:44px;padding:0;background:#ffffff0a}
+.meta{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px;color:var(--sub);padding:8px 2px 0}
+#cancel{flex:none;background:none}#status:not(:empty){display:block}
+#list{flex:1;overflow-y:auto;min-height:0;-webkit-overflow-scrolling:touch}
+#app.typing #list{display:none}
+.empty{text-align:center;padding:22px 20px 0}.empty i{display:inline-flex;align-items:center;justify-content:center;width:68px;height:68px;border-radius:34px;background:#2f7bff1f;color:var(--acc)}.empty i svg{width:32px;height:32px}
+.empty h3{font-size:19px;margin:12px 0 5px}.empty p{font-size:14px;color:var(--sub)}
+h2{font-size:18px;margin:14px 0 6px}
+.item{border-bottom:1px solid var(--line);padding:10px 0}
+.stop{display:flex;gap:12px;align-items:center;min-height:44px;cursor:pointer}
+.num{flex:none;min-width:30px;height:30px;border-radius:15px;background:var(--bg);font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;padding:0 6px}
+.first .num{background:#1d63f0}.bad .num{background:#c9251d}.done .num{background:var(--ok)}.done .addr{color:var(--sub)}
+.addr{flex:1;overflow-wrap:anywhere;font-weight:600;font-size:16px}
+.note{font-size:14px;color:var(--sub);font-weight:400;margin-top:2px}
+.warn{background:var(--badbg);color:var(--bad);border-radius:12px;padding:8px 10px;font-size:14px;margin-top:8px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.row>*{flex:1 0 40%;white-space:nowrap}
+.item:not(.open):not(.bad) .row{display:none}
+.primary{background:linear-gradient(180deg,#3d88ff,#1d63f0)!important;color:#fff!important}
+#foot{flex:none;display:flex;gap:10px;padding-top:10px}#foot button{min-height:56px;font-size:17px;border-radius:17px}
+#app.typing #foot{order:1}
+#app.typing #list{order:2}
+#start{flex:2;background:var(--ok);color:#fff}
 [hidden]{display:none!important}
-#start{width:100%;background:var(--ok);color:#fff;min-height:56px;margin-bottom:12px;font-size:18px}
-#drive{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;background:var(--bg)}
-#mapwrap{flex:1;position:relative;min-height:0}#map{position:absolute;inset:0 0 18px 0}
 .top{position:absolute;z-index:1000;top:calc(env(safe-area-inset-top) + 10px);left:12px;right:12px;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;pointer-events:none}
-.top>*{pointer-events:auto;background:var(--card);box-shadow:0 4px 16px #0003;border-radius:22px}
+.top>*{pointer-events:auto;background:var(--card);box-shadow:0 4px 16px #0006;border-radius:22px}
 .top .count{padding:13px 16px;font-weight:600;font-size:15px}.top button{flex:0;white-space:nowrap}
 .stats{width:100%;display:grid;grid-template-columns:repeat(3,1fr);text-align:center;padding:10px;font-size:13px;color:var(--sub)}
 .stats b{display:block;font-size:21px;color:var(--tx)}
-.sheet{background:var(--card);border-radius:22px 22px 0 0;margin-top:-18px;position:relative;z-index:1000;padding:16px 18px calc(env(safe-area-inset-bottom) + 14px)}
-.sheet h2{margin:4px 0 0;font-size:25px}.sheet .note b{color:var(--acc)}
-.tag{margin-top:8px;flex:none;display:inline-flex;min-height:44px;background:#fff4d6;color:#7a5200;font-size:14px}
+#sheet{padding:16px 18px calc(env(safe-area-inset-bottom) + 14px)}
+#sheet h2{margin:4px 0 0;font-size:25px}#sheet .note b{color:var(--acc)}
+.tag{margin-top:8px;flex:none;display:inline-flex;min-height:44px;background:#ffd60a1f;color:#ffd60a;font-size:14px}
 .main{background:var(--ok);color:#fff;min-height:60px;font-size:18px}.fail{color:var(--bad)}
 .pin{display:flex;align-items:center;justify-content:center;border-radius:50%;background:#1c1c1e;color:#fff;border:3px solid #fff;font:700 12px system-ui}
 .pin.cur{background:#0a84ff;font-size:15px}
 </style>
 </head>
 <body>
-<h1>Rota</h1>
-<div class="sub" id="summary"></div>
-<div class="card">
-  <textarea id="input" rows="4" placeholder="Her satıra bir adres&#10;Sonnenallee 10, 12047 Berlin" aria-label="Adresler"></textarea>
-  <div class="row"><button class="primary" id="add">Adresleri ekle</button></div>
-  <div class="note" id="status" role="status"></div>
+<div id="app">
+<div id="mapwrap"><div id="map" class="dark"></div>
+  <button class="f" id="menubtn" aria-label="Menü"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
+  <div id="menu" hidden><button id="clear">Listeyi temizle</button></div>
+  <div id="toast" role="status" hidden></div>
+  <button class="f" id="layers" aria-label="Açık veya koyu harita"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5"/></svg></button>
+  <button class="f" id="locate" aria-label="Konumum"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+  <div class="top" id="top" hidden><div class="count" id="count"></div><button id="undo" hidden>Geri al</button><button id="back">☰ Liste</button>
+    <div class="stats"><span><b id="rate">—</b>paket/saat</span><span><b id="left">0</b>kalan</span><span><b id="finish">—</b>tahmini bitiş</span></div></div>
 </div>
-<div class="row" style="margin:0 0 12px"><button id="sort" class="primary">Rotayı sırala</button><button id="clear">Listeyi temizle</button></div>
-<button id="start" hidden>Dağıtıma başla</button>
-<div id="list"></div>
-<div id="drive" hidden>
-  <div id="mapwrap"><div id="map"></div>
-    <div class="top"><div class="count" id="count"></div><button id="undo" hidden>Geri al</button><button id="back">☰ Liste</button>
-      <div class="stats"><span><b id="rate">—</b>paket/saat</span><span><b id="left">0</b>kalan</span><span><b id="finish">—</b>tahmini bitiş</span></div></div>
-  </div>
-  <div class="sheet" id="sheet"></div>
+<div class="sheet" id="plan">
+  <button id="grab" aria-label="Listeyi büyüt veya küçült"><i></i></button>
+  <div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+    <textarea id="input" placeholder="Adres yaz" aria-label="Adresler, her satıra bir tane"></textarea>
+    <button id="scan" aria-label="Etiket tara"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 9h8M8 12h8M8 15h5"/></svg></button>
+    <button id="mic" aria-label="Sesle ekle"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></button></div>
+  <div class="meta"><span><span id="summary"></span> <span id="status" role="status"></span></span><button id="cancel" hidden>Vazgeç</button></div>
+  <div id="list"></div>
+  <div id="foot"><button id="sort">Sırala</button><button id="start">Dağıtıma başla</button><button id="add" class="primary">＋ Durak ekle</button></div>
+</div>
+<div class="sheet" id="sheet" hidden></div>
 </div>
 <script src="leaflet.js"></script>
 <script>
@@ -169,35 +197,77 @@ async function sortRoute(){
 function card(s,i){
   const nav='https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination='+encodeURIComponent(s.lat!=null?s.lat+','+s.lon:s.text);
   const look='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(s.text);
+  const bad=s.warn&&!s.state;
   const body=s.state?`<div class="row"><button data-a="undo">Geri al</button></div>`
-  :s.warn?`<div class="warn">${esc(s.warn)}${s.suggest?`<br>Bulunan: <b>${esc(s.suggest)}</b>`:''}</div><div class="row">${s.suggest?'<button class="primary" data-a="ok">Evet, bu</button>':''}<a class="btn" href="${look}" target="_blank" rel="noopener">Haritada bak</a><button data-a="edit">Düzelt</button><button data-a="del">Sil</button></div>`
-  :`<div class="row"><a class="btn primary" href="${nav}" target="_blank" rel="noopener">Yol tarifi</a></div><div class="row"><button data-a="done">Teslim edildi</button><button data-a="none">Evde yok</button><button data-a="edit">Düzelt</button></div>`;
-  return `<div class="card ${s.warn&&!s.state?'bad':''} ${s.state?'done':''}" data-id="${esc(s.id)}"><div class="stop"><div class="num">${s.warn&&!s.state?'!':i}</div><div class="addr">${esc(s.text)}${s.state?`<div class="note">${s.state==='done'?'Teslim edildi':'Evde yok'}</div>`:''}</div></div>${body}</div>`;
+  :bad?`<div class="warn">${esc(s.warn)}${s.suggest?`<br>Bulunan: <b>${esc(s.suggest)}</b>`:''}</div><div class="row">${s.suggest?'<button class="primary" data-a="ok">Evet, bu</button>':''}<a class="btn" href="${look}" target="_blank" rel="noopener">Haritada bak</a><button data-a="edit">Düzelt</button><button data-a="del">Sil</button></div>`
+  :`<div class="row"><a class="btn primary" href="${nav}" target="_blank" rel="noopener">Yol tarifi</a><button data-a="done">Teslim edildi</button><button data-a="none">Evde yok</button><button data-a="edit">Düzelt</button><button data-a="del">Sil</button></div>`;
+  const p=s.text.split(','),sub=[p.slice(1).join(',').trim(),s.state?(s.state==='done'?'Teslim edildi':'Evde yok'):''].filter(Boolean).join(' · ');
+  return `<div class="item ${bad?'bad':''} ${s.state?'done':''} ${s.id===opened?'open':''} ${!bad&&!s.state&&i===1?'first':''}" data-id="${esc(s.id)}"><div class="stop"><div class="num">${bad?'!':i}</div><div class="addr">${esc(p[0])}<div class="note">${esc(sub)}</div></div></div>${body}</div>`;
+}
+let opened='';
+function foot(){
+  const typed=!!$('input').value.trim()||$('app').classList.contains('typing'),has=queue().length>0;
+  $('add').hidden=!typed&&stops.length>0;
+  $('start').hidden=$('sort').hidden=typed||busy||!has;
+  $('add').disabled=$('clear').disabled=busy;
+  $('cancel').hidden=!$('app').classList.contains('typing');
 }
 function render(){
   const bad=stops.filter(s=>!s.state&&s.warn),open=stops.filter(s=>!s.state&&!s.warn),done=stops.filter(s=>s.state);
-  $('summary').textContent=stops.length?`${open.length} durak · ${bad.length} kontrol · ${done.length} bitti`:'Henüz durak yok';
-  $('list').innerHTML=(bad.length?'<h2>Kontrol et</h2>'+bad.map(card).join(''):'')+(open.length?'<h2>Sıradaki</h2>'+open.map((s,i)=>card(s,i+1)).join(''):'')+(done.length?'<h2>Bitenler</h2>'+done.map((s,i)=>card(s,i+1)).join(''):'');
-  $('add').disabled=$('sort').disabled=$('clear').disabled=busy;
-  $('start').hidden=busy||!queue().length;
+  $('summary').textContent=stops.length?`${open.length} durak · ${bad.length} kontrol · ${done.length} bitti`:'';
+  $('list').innerHTML=stops.length?(bad.length?'<h2>Kontrol et</h2>'+bad.map(card).join(''):'')+(open.length?'<h2>Sıradaki</h2>'+open.map((s,i)=>card(s,i+1)).join(''):'')+(done.length?'<h2>Bitenler</h2>'+done.map((s,i)=>card(s,i+1)).join(''):'')
+   :`<div class="empty"><i><svg viewBox="0 0 24 24"><path d="M12 21s-7-5.5-7-11a7 7 0 0114 0c0 5.5-7 11-7 11zM12 7v6M9 10h6"/></svg></i><h3>İlk durağını ekle</h3><p>Adresi yaz ya da listeyi yapıştır.<br>Etiket fotoğrafı yakında.</p></div>`;
+  foot();if(map&&$('plan').hidden===false)plan(false);
 }
-$('add').onclick=()=>{const l=$('input').value.split('\n').map(x=>x.trim()).filter(Boolean);if(l.length){$('input').value='';addLines(l)}};
+// ---- Harita ----
+const queue=()=>stops.filter(s=>!s.state&&!s.warn&&s.lat!=null);
+const pk=s=>s.pk||1;
+let map,layer,me=null,watch=null,last=null,lock=null,pressed=0,shown='';
+function dot(){if(me)L.circleMarker([me.lat,me.lon],{radius:9,color:'#fff',weight:3,fillColor:'#2f7bff',fillOpacity:1}).addTo(layer)}
+function pins(q,base){
+  for(let i=q.length-1;i>=0;i--){
+    const s=q[i],ll=[s.lat,s.lon];
+    if(i<15){const z=i?28:40;L.marker(ll,{zIndexOffset:1000-i,icon:L.divIcon({className:'pin'+(i?'':' cur'),html:String(base+i+1),iconSize:[z,z]})}).addTo(layer)}
+    else L.circleMarker(ll,{radius:5,color:'#fff',weight:1,fillColor:'#0a84ff',fillOpacity:1}).addTo(layer);
+  }
+}
+function plan(force){
+  if(!map)return;
+  const q=queue();layer.clearLayers();dot();pins(q,0);map.invalidateSize();
+  const sig=q.map(s=>s.id).join()+(me?'m':'');
+  if(!force&&sig===shown)return;shown=sig;
+  const p=q.map(s=>[s.lat,s.lon]);if(me)p.push([me.lat,me.lon]);
+  if(p.length)map.fitBounds(p,{padding:[60,60],maxZoom:16,animate:false});
+}
+let toasting;
+function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(toasting);toasting=setTimeout(()=>$('toast').hidden=true,3500)}
+function typing(on){$('app').classList.toggle('typing',on);foot();if(!on){$('input').blur();map&&plan(false)}}
+$('input').onfocus=()=>typing(true);
+$('input').oninput=foot;
+$('cancel').onclick=()=>{$('input').value='';typing(false)};
+$('add').onclick=()=>{const l=$('input').value.split('\n').map(x=>x.trim()).filter(Boolean);if(!l.length){$('input').focus();return}$('input').value='';typing(false);addLines(l)};
+$('scan').onclick=()=>toast('Fotoğraftan okuma henüz hazır değil.');
+$('mic').onclick=()=>{$('input').focus();toast('Klavyedeki mikrofona basıp adresi söyle.')};
+$('grab').onclick=()=>{$('app').classList.toggle('big');plan(false)};
+$('menubtn').onclick=()=>{$('menu').hidden=!$('menu').hidden};
+$('layers').onclick=()=>$('map').classList.toggle('dark');
+$('locate').onclick=async()=>{const p=await here();if(!p){toast('Konum alınamadı. Konum iznini kontrol et.');return}me=p;$('plan').hidden?drive():plan(false);map.setView([p.lat,p.lon],16,{animate:false})};
 $('sort').onclick=sortRoute;
-$('clear').onclick=()=>{if(confirm('Tüm duraklar silinsin mi?')){stops=[];save();render()}};
+$('clear').onclick=()=>{$('menu').hidden=true;if(confirm('Tüm duraklar silinsin mi?')){stops=[];last=null;save();render()}};
 $('list').onclick=async e=>{
-  const b=e.target.closest('button[data-a]');if(!b||busy)return;
-  const s=stops.find(x=>x.id===b.closest('[data-id]').dataset.id),a=b.dataset.a;
-  if(a==='done'||a==='none')s.state=a;
-  if(a==='undo')s.state='';
+  const item=e.target.closest('[data-id]');if(!item)return;
+  const b=e.target.closest('button[data-a]');
+  if(!b){if(e.target.closest('.stop')){opened=opened===item.dataset.id?'':item.dataset.id;render()}return}
+  if(busy)return;
+  const s=stops.find(x=>x.id===item.dataset.id),a=b.dataset.a;
+  if(a==='done'||a==='none'){s.state=a;s.at=Date.now()}
+  if(a==='undo'){s.state='';delete s.at}
   if(a==='del')stops=stops.filter(x=>x!==s);
   if(a==='ok'){s.text=s.suggest;s.warn=s.suggest='';known[key(s.text)]={lat:s.lat,lon:s.lon}}
   if(a==='edit'){const t=prompt('Adresi düzelt',s.text);if(t&&t.trim()){s.text=t.trim();delete known[key(s.text)];busy=true;render();await lookup(s);busy=false}}
   save();render();
 };
 // ---- Dağıtım ekranı ----
-const queue=()=>stops.filter(s=>!s.state&&!s.warn&&s.lat!=null);
-const pk=s=>s.pk||1;
-let map,layer,me=null,watch=null,last=null,lock=null,pressed=0;
 const hm=t=>new Date(t).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
 // Tahmin: kuş uçuşu x1,3 yol payı, şehir içi ortalama 20 km/sa; canlı trafik yok
 const leg=(a,b)=>{const km=dist(a,b)*1.3;return{km,min:Math.max(1,Math.round(km/20*60))}};
@@ -209,7 +279,7 @@ function pace(now){
   return d.length>=3&&ms>6e4?n/(ms/36e5):0;
 }
 function drive(fit){
-  if($('drive').hidden)return;
+  if($('sheet').hidden)return;
   const q=queue(),cur=q[0],now=Date.now(),sum=a=>a.reduce((n,s)=>n+pk(s),0);
   const done=sum(stops.filter(s=>s.state==='done')),remain=sum(q),rate=pace(now);
   $('count').textContent=`${done} / ${sum(stops)} teslim`;
@@ -217,17 +287,11 @@ function drive(fit){
   $('rate').textContent=rate?Math.round(rate):'—';
   $('finish').textContent=rate&&remain?hm(now+remain/rate*36e5):'—';
   $('undo').hidden=!last;
-  layer.clearLayers();
-  if(me)L.circleMarker([me.lat,me.lon],{radius:8,color:'#fff',weight:3,fillColor:'#0a84ff',fillOpacity:1}).addTo(layer);
+  layer.clearLayers();dot();
   if(q.length)L.polyline([...(me?[me]:[]),...q.slice(0,15)].map(p=>[p.lat,p.lon]),{color:'#0a84ff',weight:4}).addTo(layer);
-  const base=stops.filter(s=>s.state).length;
-  for(let i=q.length-1;i>=0;i--){
-    const s=q[i],ll=[s.lat,s.lon];
-    if(i<15){const z=i?28:40;L.marker(ll,{zIndexOffset:1000-i,icon:L.divIcon({className:'pin'+(i?'':' cur'),html:String(base+i+1),iconSize:[z,z]})}).addTo(layer)}
-    else L.circleMarker(ll,{radius:5,color:'#1c1c1e',fillOpacity:.8}).addTo(layer);
-  }
+  pins(q,stops.filter(s=>s.state).length);
   if(!cur){$('sheet').innerHTML='<h2>Rota bitti</h2><div class="note">Sırada durak kalmadı.</div>';return}
-  const g=me?leg(me,cur):null,parts=cur.text.split(',');
+  const base=stops.filter(s=>s.state).length,g=me?leg(me,cur):null,parts=cur.text.split(',');
   const nav='https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination='+cur.lat+','+cur.lon;
   $('sheet').innerHTML=`<div class="note">Sıradaki · ${base+1}. durak${g?` · <b>${g.min} dk</b> · ${g.km<1?Math.round(g.km*100)*10+' m':g.km.toFixed(1)+' km'} · varış ${hm(now+g.min*6e4)}`:' · konum bekleniyor'}</div>
   <h2>${esc(parts[0])}</h2><div class="note">${esc(parts.slice(1).join(',').trim())}</div>
@@ -237,19 +301,16 @@ function drive(fit){
   map.invalidateSize();
   if(fit){const p=[[cur.lat,cur.lon]];if(me)p.push([me.lat,me.lon]);map.fitBounds(p,{paddingTopLeft:[50,170],paddingBottomRight:[50,60],maxZoom:17,animate:false})}
 }
+function mode(on){
+  $('plan').hidden=on;$('sheet').hidden=$('top').hidden=!on;$('menubtn').hidden=on;$('menu').hidden=true;
+}
 async function openDrive(){
-  $('drive').hidden=false;document.body.style.overflow='hidden';
-  if(!map){
-    map=L.map('map',{zoomControl:false}).setView([52.52,13.405],12);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
-    layer=L.layerGroup().addTo(map);
-  }
-  drive(true);
+  mode(true);drive(true);
   if(navigator.geolocation)watch=navigator.geolocation.watchPosition(p=>{const first=!me;me={lat:p.coords.latitude,lon:p.coords.longitude};drive(first)},()=>{},{enableHighAccuracy:true});
   try{lock=await navigator.wakeLock.request('screen')}catch{}
 }
 $('start').onclick=openDrive;
-$('back').onclick=()=>{$('drive').hidden=true;document.body.style.overflow='';if(watch!=null)navigator.geolocation.clearWatch(watch);watch=null;me=null;lock?.release().catch(()=>{});render()};
+$('back').onclick=()=>{mode(false);if(watch!=null)navigator.geolocation.clearWatch(watch);watch=null;lock?.release().catch(()=>{});shown='';render()};
 $('undo').onclick=()=>{if(!last)return;last.state='';delete last.at;last=null;save();render();drive(true)};
 $('sheet').onclick=e=>{
   const b=e.target.closest('button[data-d]');if(!b)return;
@@ -262,8 +323,12 @@ $('sheet').onclick=e=>{
   if(Date.now()-pressed<700)return;pressed=Date.now(); // yanlışlıkla çift dokunma
   cur.state=a;cur.at=Date.now();last=cur;save();render();drive(true);
 };
-document.addEventListener('visibilitychange',async()=>{if(!document.hidden&&!$('drive').hidden){drive();try{lock=await navigator.wakeLock.request('screen')}catch{}}});
+document.addEventListener('visibilitychange',async()=>{if(!document.hidden&&!$('sheet').hidden){drive();try{lock=await navigator.wakeLock.request('screen')}catch{}}});
+map=L.map('map',{zoomControl:false}).setView([52.52,13.405],11);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+layer=L.layerGroup().addTo(map);
 render();
+here().then(p=>{if(p){me=p;$('plan').hidden?drive():plan(false)}});
 // Daha önce bulunamayan adresleri yeniden dene
 (async()=>{const again=stops.filter(s=>!s.state&&s.warn&&s.lat==null);if(!again.length)return;busy=true;render();for(const s of again){await lookup(s);save();render();await wait(1100)}busy=false;render()})();
 </script>
