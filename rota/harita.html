@@ -9,5 +9,5 @@ const map=L.map('map',{zoomControl:false}).setView([52.4815,13.4355],16);let lay
 function pick(s){layer&&map.removeLayer(layer);layer=L.maplibreGL({style:'https://tiles.openfreemap.org/styles/'+s,attribution:'© OpenStreetMap · OpenFreeMap'}).addTo(map);
 document.querySelectorAll('button').forEach(b=>b.className=b.dataset.s===s?'on':'')}
 document.querySelector('nav').onclick=e=>e.target.dataset.s&&pick(e.target.dataset.s);
-pick(location.hash.slice(1)||'liberty');
+try{pick(location.hash.slice(1)||'liberty')}catch(e){document.getElementById('map').innerHTML='<p style="color:#fff;font:17px system-ui;padding:80px 24px">Bu cihaz harita çizimini açamadı: '+String(e.message).slice(0,120)+'</p>'}
 </script></body></html>
