@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Rota">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="icon.png">
+<title>Rota</title>
+<style>
+:root{--bg:#f2f2f7;--card:#fff;--tx:#111114;--sub:#6c6c72;--line:#e3e3e8;--acc:#0066d6;--ok:#1d7f3b;--bad:#c9251d;--badbg:#fdecea}
+@media(prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--tx:#f5f5f7;--sub:#9b9ba1;--line:#2e2e31;--acc:#3b9bff;--ok:#3fd066;--bad:#ff6961;--badbg:#3a1a19}}
+*{box-sizing:border-box;margin:0}
+body{font:17px/1.35 -apple-system,system-ui,sans-serif;background:var(--bg);color:var(--tx);padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 40px);max-width:560px;margin:auto}
+h1{font-size:34px;letter-spacing:-.5px}
+.sub{color:var(--sub);font-size:15px;margin:2px 0 16px}
+.card{background:var(--card);border-radius:16px;padding:14px;margin-bottom:12px}
+textarea,input{width:100%;font:inherit;color:inherit;background:var(--bg);border:0;border-radius:10px;padding:12px}
+button,a.btn{font:600 16px/1 -apple-system,system-ui,sans-serif;min-height:46px;border:0;border-radius:12px;padding:0 14px;background:var(--bg);color:var(--acc);text-decoration:none;display:flex;align-items:center;justify-content:center;flex:1;cursor:pointer}
+.primary{background:var(--acc)!important;color:#fff!important}
+button:disabled{opacity:.45}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.stop+.warn+.row>*{flex:1 0 40%}
+.stop{display:flex;gap:12px;align-items:flex-start}
+.num{min-width:30px;height:30px;border-radius:15px;background:var(--acc);color:#fff;font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center;padding:0 6px}
+.bad .num{background:var(--bad)}
+.addr{flex:1;overflow-wrap:anywhere}
+.note{font-size:14px;color:var(--sub);margin-top:2px}
+.warn{background:var(--badbg);color:var(--bad);border-radius:10px;padding:8px 10px;font-size:14px;margin-top:8px}
+h2{font-size:20px;margin:22px 0 10px}
+.done .num{background:var(--ok)}.done .addr{color:var(--sub)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<h1>Rota</h1>
+<div class="sub" id="summary"></div>
+<div class="card">
+  <textarea id="input" rows="4" placeholder="Her satıra bir adres&#10;Sonnenallee 10, 12047 Berlin" aria-label="Adresler"></textarea>
+  <div class="row"><button class="primary" id="add">Adresleri ekle</button></div>
+  <div class="note" id="status" role="status"></div>
+</div>
+<div class="row" style="margin:0 0 12px"><button id="sort" class="primary">Rotayı sırala</button><button id="clear">Listeyi temizle</button></div>
+<div id="list"></div>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const save=()=>{try{localStorage.setItem('stops',JSON.stringify(stops));localStorage.setItem('known',JSON.stringify(known))}catch{$('status').textContent='Uyarı: telefon listeyi kaydedemiyor.'}};
+let stops=load('stops',[]),known=load('known',{}),busy=false;
+const key=s=>s.toLowerCase().replace(/ß/g,'ss').replace(/str(\.|asse)/g,'str').replace(/[\s,.]+/g,' ').trim();
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+
+// Adres kontrolü: ev numarası ve posta kodu bulunan sonuçla tutmalı
+function check(text,r){
+  if(!r) return 'Adres bulunamadı. Yazımı kontrol et.';
+  const a=r.address||{};
+  const plz=(text.match(/\b\d{5}\b/)||[])[0];
+  const nr=(text.replace(/\b\d{5}\b/,'').match(/\b\d+\s?[a-zA-Z]?\b/)||[])[0];
+  const n=s=>String(s||'').toLowerCase().replace(/\s/g,'');
+  if(!nr) return 'Ev numarası yazılmamış.';
+  if(!a.house_number) return 'Ev numarası haritada bulunamadı.';
+  if(!n(a.house_number).split(/[,;]/).includes(n(nr))) return 'Ev numarası tutmuyor (bulunan: '+a.house_number+').';
+  if(!plz) return 'Posta kodu yok, semt yanlış olabilir.';
+  if(a.postcode!==plz) return 'Posta kodu tutmuyor (bulunan: '+(a.postcode||'yok')+').';
+  return '';
+}
+async function geocode(text){
+  const u='https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=1&countrycodes=de&q='+encodeURIComponent(text);
+  const res=await fetch(u,{headers:{'Accept-Language':'de'}});
+  if(!res.ok) throw new Error(res.status);
+  return (await res.json())[0];
+}
+async function lookup(s){
+  if(known[key(s.text)]){Object.assign(s,known[key(s.text)],{warn:''});return false}
+  try{
+    const r=await geocode(s.text);
+    s.lat=r?+r.lat:null;s.lon=r?+r.lon:null;s.warn=check(s.text,r);
+  }catch{s.lat=s.lon=null;s.warn='Bağlantı hatası. Tekrar dene.'}
+  return true;
+}
+async function addLines(lines){
+  if(busy)return;busy=true;render();
+  for(let i=0;i<lines.length;i++){
+    $('status').textContent=`Aranıyor ${i+1}/${lines.length}…`;
+    const s={id:Date.now()+'-'+i+Math.random(),text:lines[i],state:''};
+    const net=await lookup(s);
+    stops.push(s);save();render();
+    if(net&&i<lines.length-1) await wait(1100); // ücretsiz servis sınırı: saniyede 1
+  }
+  busy=false;$('status').textContent='';render();
+}
+// Sıralama: en yakın komşu + 2-opt (kuş uçuşu)
+function dist(a,b){const k=Math.PI/180,x=(b.lon-a.lon)*k*Math.cos((a.lat+b.lat)*k/2),y=(b.lat-a.lat)*k;return Math.hypot(x,y)*6371}
+function order(start,pts){
+  const left=[...pts],path=[start];
+  while(left.length){const c=path[path.length-1];let b=0;for(let i=1;i<left.length;i++)if(dist(c,left[i])<dist(c,left[b]))b=i;path.push(left.splice(b,1)[0])}
+  for(let pass=0,better=true;better&&pass<30;pass++){
+    better=false;
+    for(let i=1;i<path.length-1;i++)for(let j=i+1;j<path.length;j++){
+      const a=path[i-1],b=path[i],c=path[j],d=path[j+1];
+      const delta=dist(a,c)-dist(a,b)+(d?dist(b,d)-dist(c,d):0);
+      if(delta<-1e-9){for(let l=i,r=j;l<r;l++,r--)[path[l],path[r]]=[path[r],path[l]];better=true}
+    }
+  }
+  return path.slice(1);
+}
+const here=()=>new Promise(r=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>r({lat:p.coords.latitude,lon:p.coords.longitude}),()=>r(null),{timeout:8000}):r(null));
+async function sortRoute(){
+  const open=stops.filter(s=>!s.state&&s.lat!=null&&!s.warn);
+  if(!open.length)return;
+  $('status').textContent='Sıralanıyor…';
+  const pos=await here();
+  const sorted=order(pos||open[0],pos?open:open.slice(1));
+  if(!pos)sorted.unshift(open[0]);
+  const rest=stops.filter(s=>!open.includes(s));
+  stops=[...rest.filter(s=>s.state),...sorted,...rest.filter(s=>!s.state)];
+  save();render();
+  $('status').textContent=pos?'Bulunduğun yerden sıralandı.':'Konum alınamadı; ilk adresten sıralandı.';
+}
+function card(s,i){
+  const nav='https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination='+encodeURIComponent(s.lat!=null?s.lat+','+s.lon:s.text);
+  const look='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(s.text);
+  const body=s.state?`<div class="row"><button data-a="undo">Geri al</button></div>`
+  :s.warn?`<div class="warn">${esc(s.warn)}</div><div class="row"><a class="btn" href="${look}" target="_blank" rel="noopener">Haritada bak</a><button data-a="edit">Düzelt</button>${s.lat!=null?'<button data-a="ok">Konum doğru</button>':''}<button data-a="del">Sil</button></div>`
+  :`<div class="row"><a class="btn primary" href="${nav}" target="_blank" rel="noopener">Yol tarifi</a></div><div class="row"><button data-a="done">Teslim edildi</button><button data-a="none">Evde yok</button><button data-a="edit">Düzelt</button></div>`;
+  return `<div class="card ${s.warn&&!s.state?'bad':''} ${s.state?'done':''}" data-id="${esc(s.id)}"><div class="stop"><div class="num">${s.warn&&!s.state?'!':i}</div><div class="addr">${esc(s.text)}${s.state?`<div class="note">${s.state==='done'?'Teslim edildi':'Evde yok'}</div>`:''}</div></div>${body}</div>`;
+}
+function render(){
+  const bad=stops.filter(s=>!s.state&&s.warn),open=stops.filter(s=>!s.state&&!s.warn),done=stops.filter(s=>s.state);
+  $('summary').textContent=stops.length?`${open.length} durak · ${bad.length} kontrol · ${done.length} bitti`:'Henüz durak yok';
+  $('list').innerHTML=(bad.length?'<h2>Kontrol et</h2>'+bad.map(card).join(''):'')+(open.length?'<h2>Sıradaki</h2>'+open.map((s,i)=>card(s,i+1)).join(''):'')+(done.length?'<h2>Bitenler</h2>'+done.map((s,i)=>card(s,i+1)).join(''):'');
+  $('add').disabled=$('sort').disabled=$('clear').disabled=busy;
+}
+$('add').onclick=()=>{const l=$('input').value.split('\n').map(x=>x.trim()).filter(Boolean);if(l.length){$('input').value='';addLines(l)}};
+$('sort').onclick=sortRoute;
+$('clear').onclick=()=>{if(confirm('Tüm duraklar silinsin mi?')){stops=[];save();render()}};
+$('list').onclick=async e=>{
+  const b=e.target.closest('button[data-a]');if(!b||busy)return;
+  const s=stops.find(x=>x.id===b.closest('[data-id]').dataset.id),a=b.dataset.a;
+  if(a==='done'||a==='none')s.state=a;
+  if(a==='undo')s.state='';
+  if(a==='del')stops=stops.filter(x=>x!==s);
+  if(a==='ok'){s.warn='';known[key(s.text)]={lat:s.lat,lon:s.lon}}
+  if(a==='edit'){const t=prompt('Adresi düzelt',s.text);if(t&&t.trim()){s.text=t.trim();delete known[key(s.text)];busy=true;render();await lookup(s);busy=false}}
+  save();render();
+};
+render();
+</script>
+</body>
+</html>
