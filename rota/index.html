@@ -7,6 +7,7 @@
 <meta name="apple-mobile-web-app-title" content="Rota">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="apple-touch-icon" href="icon.png">
+<meta name="format-detection" content="telephone=no,address=no">
 <title>Rota</title>
 <link rel="stylesheet" href="leaflet.css">
 <style>
@@ -29,8 +30,9 @@ button:disabled{opacity:.45}
 #toast{position:absolute;z-index:1002;left:16px;right:16px;top:calc(env(safe-area-inset-top) + 72px);background:#f5f5f7;color:#111;border-radius:14px;padding:12px 14px;font-size:15px;text-align:center;box-shadow:0 8px 24px #0008}
 .sheet{position:relative;z-index:1000;margin-top:-18px;background:var(--card);border-radius:28px 28px 0 0;border-top:1px solid var(--line);box-shadow:0 -8px 30px #0008}
 #plan{height:50%;display:flex;flex-direction:column;padding:0 16px calc(env(safe-area-inset-bottom) + 12px)}
-#app.big #plan{height:86%}
-#app.typing #plan{position:absolute;inset:env(safe-area-inset-top) 0 0 0;height:auto;margin:0}
+#plan.snap{transition:height .22s ease}
+#grab,.bar,.meta{touch-action:none;-webkit-user-select:none;user-select:none}#app:not(.typing) textarea{touch-action:none;overflow:hidden}#app.typing :is(.bar,.meta){touch-action:auto;-webkit-user-select:auto;user-select:auto}
+#app.typing #plan{position:absolute;inset:env(safe-area-inset-top) 0 0 0;height:auto!important;margin:0}
 #grab{flex:none;min-height:30px;background:none;width:100%}#grab i{width:40px;height:5px;border-radius:3px;background:#4a505a}
 .bar{flex:none;display:flex;align-items:center;gap:6px;background:var(--bg);border-radius:17px;padding:5px 5px 5px 14px;color:var(--sub)}
 textarea{flex:1;min-width:0;height:44px;resize:none;border:0;outline:0;background:none;color:var(--tx);font:inherit;font-size:17px;padding:11px 4px}
@@ -112,6 +114,7 @@ const n=s=>String(s||'').toLowerCase().replace(/\s/g,'');
 const plzOf=t=>(t.match(/\b\d{5}\b/)||[])[0];
 const nrOf=t=>(t.replace(/\b\d{5}\b/,'').match(/\b\d+\s?[a-zA-Z]?\b/)||[])[0];
 // Adres kontrolü: ev numarası ve posta kodu bulunan sonuçla tutmalı
+const flat=t=>key(String(t)).replace(/[\s-]/g,'');
 function check(text,r){
   if(!r) return 'Adres bulunamadı. Yazımı kontrol et.';
   const a=r.address,plz=plzOf(text),nr=nrOf(text);
@@ -119,16 +122,21 @@ function check(text,r){
   if(!a.house_number) return 'Ev numarası haritada bulunamadı.';
   if(!n(a.house_number).split(/[,;]/).includes(n(nr))) return 'Ev numarası tutmuyor (bulunan: '+a.house_number+').';
   if(r.fuzzy) return 'Yazım farklı görünüyor.';
-  if(!plz) return 'Posta kodu yok, semti kontrol et.';
-  if(a.postcode!==plz) return 'Posta kodu tutmuyor (bulunan: '+(a.postcode||'yok')+').';
+  if(!plz){
+    if(r.ambiguous) return 'Bu adres birden fazla semtte var. Posta kodunu ekle.';
+    if(!a.postcode||!flat(text).includes(flat(a.road))) return 'Posta kodu yok, semti kontrol et.';
+  }
+  else if(a.postcode!==plz) return 'Posta kodu tutmuyor (bulunan: '+(a.postcode||'yok')+').';
   return '';
 }
 async function json(u){const res=await fetch(u);if(!res.ok) throw new Error(res.status);return res.json()}
 async function strict(q){
-  const r=(await json('https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=1&countrycodes=de&accept-language=de&q='+encodeURIComponent(q)))[0];
+  const all=(await json('https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=10&countrycodes=de&accept-language=de&q='+encodeURIComponent(q)));
+  const r=all[0];
   if(!r) return null;
   const a=r.address||{};
-  return {lat:+r.lat,lon:+r.lon,address:{road:a.road||a.pedestrian||'',house_number:a.house_number,postcode:a.postcode,city:a.city||a.town||a.village}};
+  const places=new Set(all.filter(x=>x.address&&x.address.house_number===a.house_number&&x.address.road===a.road).map(x=>x.address.postcode));
+  return {ambiguous:places.size>1,lat:+r.lat,lon:+r.lon,address:{road:a.road||a.pedestrian||'',house_number:a.house_number,postcode:a.postcode,city:a.city||a.town||a.village}};
 }
 // Yazım hatasına dayanıklı ikinci arama
 async function fuzzy(q,nr){
@@ -152,6 +160,7 @@ async function lookup(s){
     const t=clean(s.text),r=await geocode(t);
     s.lat=r?r.lat:null;s.lon=r?r.lon:null;s.warn=check(t,r);
     if(s.warn&&r&&r.address.road&&r.address.house_number) s.suggest=label(r.address);
+    if(!s.warn&&!plzOf(t)) s.text=label(r.address);
   }catch{s.lat=s.lon=null;s.warn='Bağlantı hatası. Tekrar dene.'}
   return true;
 }
@@ -248,7 +257,33 @@ $('cancel').onclick=()=>{$('input').value='';typing(false)};
 $('add').onclick=()=>{const l=$('input').value.split('\n').map(x=>x.trim()).filter(Boolean);if(!l.length){$('input').focus();return}$('input').value='';typing(false);addLines(l)};
 $('scan').onclick=()=>toast('Fotoğraftan okuma henüz hazır değil.');
 $('mic').onclick=()=>{$('input').focus();toast('Klavyedeki mikrofona basıp adresi söyle.')};
-$('grab').onclick=()=>{$('app').classList.toggle('big');plan(false)};
+// Paneli parmakla sürükle: küçük / yarım / büyük
+const sizes=()=>{const h=$('app').clientHeight;return[Math.min(190,h*.35),h*.5,h*.86]};
+let drag=null,level=1,dragged=0;
+function snap(i){level=i;const p=$('plan');p.classList.add('snap');p.style.height=sizes()[i]+'px';setTimeout(()=>{map&&plan(false)},260)}
+$('plan').addEventListener('pointerdown',e=>{
+  if($('app').classList.contains('typing')||!e.target.closest('#grab,.bar,.meta'))return;
+  drag={y:e.clientY,h:$('plan').offsetHeight,moved:false,id:e.pointerId};
+});
+addEventListener('pointermove',e=>{
+  if(!drag||e.pointerId!==drag.id)return;
+  const d=drag.y-e.clientY;if(!drag.moved&&Math.abs(d)<8)return;
+  drag.moved=true;const s=sizes(),p=$('plan');p.classList.remove('snap');
+  p.style.height=Math.max(s[0],Math.min(s[2],drag.h+d))+'px';map&&map.invalidateSize();
+});
+function drop(e){
+  if(!drag||e.pointerId!==drag.id)return;
+  if(drag.moved){
+    const s=sizes(),h=$('plan').offsetHeight,d=h-drag.h;
+    let i=s.reduce((b,v,j)=>Math.abs(v-h)<Math.abs(s[b]-h)?j:b,0);
+    if(i===level&&Math.abs(d)>40)i=Math.max(0,Math.min(2,level+Math.sign(d))); // kısa savurma bir kademe
+    snap(i);dragged=Date.now();
+  }
+  drag=null;
+}
+addEventListener('pointerup',drop);addEventListener('pointercancel',drop);
+$('plan').addEventListener('click',e=>{if(Date.now()-dragged<350){e.stopPropagation();e.preventDefault()}},true);
+$('grab').onclick=()=>snap(level===2?1:level+1);
 $('menubtn').onclick=()=>{$('menu').hidden=!$('menu').hidden};
 $('layers').onclick=()=>$('map').classList.toggle('dark');
 $('locate').onclick=async()=>{const p=await here();if(!p){toast('Konum alınamadı. Konum iznini kontrol et.');return}me=p;$('plan').hidden?drive():plan(false);map.setView([p.lat,p.lon],16,{animate:false})};
@@ -330,7 +365,7 @@ layer=L.layerGroup().addTo(map);
 render();
 here().then(p=>{if(p){me=p;$('plan').hidden?drive():plan(false)}});
 // Daha önce bulunamayan adresleri yeniden dene
-(async()=>{const again=stops.filter(s=>!s.state&&s.warn&&s.lat==null);if(!again.length)return;busy=true;render();for(const s of again){await lookup(s);save();render();await wait(1100)}busy=false;render()})();
+(async()=>{const again=stops.filter(s=>!s.state&&s.warn&&(s.lat==null||s.warn.startsWith('Posta kodu yok')));if(!again.length)return;busy=true;render();for(const s of again){await lookup(s);save();render();await wait(1100)}busy=false;render()})();
 </script>
 </body>
 </html>
