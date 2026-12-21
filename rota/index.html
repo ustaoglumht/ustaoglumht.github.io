@@ -52,31 +52,54 @@ let stops=load('stops',[]),known=load('known',{}),busy=false;
 const key=s=>s.toLowerCase().replace(/ß/g,'ss').replace(/str(\.|asse)/g,'str').replace(/[\s,.]+/g,' ').trim();
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 
+// Fazladan kelimeleri at; semt yazılmadıysa Berlin varsay
+const clean=t=>t.replace(/(^|[\s,])(numarası|numara|nummer|nr|no)(?![\p{L}])\.?/giu,'$1').replace(/\s+/g,' ').replace(/\s+,/g,',').trim();
+const query=t=>/\b\d{5}\b|berlin/i.test(t)?t:t+', Berlin';
+const label=a=>`${a.road} ${a.house_number}, ${a.postcode||''} ${a.city||''}`.replace(/\s+/g,' ').trim();
+const n=s=>String(s||'').toLowerCase().replace(/\s/g,'');
+const plzOf=t=>(t.match(/\b\d{5}\b/)||[])[0];
+const nrOf=t=>(t.replace(/\b\d{5}\b/,'').match(/\b\d+\s?[a-zA-Z]?\b/)||[])[0];
 // Adres kontrolü: ev numarası ve posta kodu bulunan sonuçla tutmalı
 function check(text,r){
   if(!r) return 'Adres bulunamadı. Yazımı kontrol et.';
-  const a=r.address||{};
-  const plz=(text.match(/\b\d{5}\b/)||[])[0];
-  const nr=(text.replace(/\b\d{5}\b/,'').match(/\b\d+\s?[a-zA-Z]?\b/)||[])[0];
-  const n=s=>String(s||'').toLowerCase().replace(/\s/g,'');
+  const a=r.address,plz=plzOf(text),nr=nrOf(text);
   if(!nr) return 'Ev numarası yazılmamış.';
   if(!a.house_number) return 'Ev numarası haritada bulunamadı.';
   if(!n(a.house_number).split(/[,;]/).includes(n(nr))) return 'Ev numarası tutmuyor (bulunan: '+a.house_number+').';
-  if(!plz) return 'Posta kodu yok, semt yanlış olabilir.';
+  if(r.fuzzy) return 'Yazım farklı görünüyor.';
+  if(!plz) return 'Posta kodu yok, semti kontrol et.';
   if(a.postcode!==plz) return 'Posta kodu tutmuyor (bulunan: '+(a.postcode||'yok')+').';
   return '';
 }
+async function json(u){const res=await fetch(u);if(!res.ok) throw new Error(res.status);return res.json()}
+async function strict(q){
+  const r=(await json('https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=1&countrycodes=de&accept-language=de&q='+encodeURIComponent(q)))[0];
+  if(!r) return null;
+  const a=r.address||{};
+  return {lat:+r.lat,lon:+r.lon,address:{road:a.road||a.pedestrian||'',house_number:a.house_number,postcode:a.postcode,city:a.city||a.town||a.village}};
+}
+// Yazım hatasına dayanıklı ikinci arama
+async function fuzzy(q,nr){
+  const d=await json('https://photon.komoot.io/api/?limit=5&lang=de&lat=52.52&lon=13.405&q='+encodeURIComponent(q.replace(/(^|\s)(str\.?|straße|strasse)(?=\s|,|$)/gi,'$1').replace(/\s+/g,' ')));
+  const f=(d.features||[]).filter(f=>f.properties.countrycode==='DE');
+  const m=f.find(f=>n(f.properties.housenumber)===n(nr))||f[0];
+  if(!m) return null;
+  const p=m.properties;
+  return {fuzzy:true,lat:m.geometry.coordinates[1],lon:m.geometry.coordinates[0],address:{road:p.street||p.name||'',house_number:p.housenumber,postcode:p.postcode,city:p.city}};
+}
 async function geocode(text){
-  const u='https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=1&countrycodes=de&q='+encodeURIComponent(text);
-  const res=await fetch(u,{headers:{'Accept-Language':'de'}});
-  if(!res.ok) throw new Error(res.status);
-  return (await res.json())[0];
+  const q=query(text);let r=null,failed=false;
+  try{r=await strict(q)}catch{failed=true}
+  if(!r){try{r=await fuzzy(q,nrOf(text))}catch(e){if(failed)throw e}}
+  return r;
 }
 async function lookup(s){
+  s.suggest='';
   if(known[key(s.text)]){Object.assign(s,known[key(s.text)],{warn:''});return false}
   try{
-    const r=await geocode(s.text);
-    s.lat=r?+r.lat:null;s.lon=r?+r.lon:null;s.warn=check(s.text,r);
+    const t=clean(s.text),r=await geocode(t);
+    s.lat=r?r.lat:null;s.lon=r?r.lon:null;s.warn=check(t,r);
+    if(s.warn&&r&&r.address.road&&r.address.house_number) s.suggest=label(r.address);
   }catch{s.lat=s.lon=null;s.warn='Bağlantı hatası. Tekrar dene.'}
   return true;
 }
@@ -123,7 +146,7 @@ function card(s,i){
   const nav='https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination='+encodeURIComponent(s.lat!=null?s.lat+','+s.lon:s.text);
   const look='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(s.text);
   const body=s.state?`<div class="row"><button data-a="undo">Geri al</button></div>`
-  :s.warn?`<div class="warn">${esc(s.warn)}</div><div class="row"><a class="btn" href="${look}" target="_blank" rel="noopener">Haritada bak</a><button data-a="edit">Düzelt</button>${s.lat!=null?'<button data-a="ok">Konum doğru</button>':''}<button data-a="del">Sil</button></div>`
+  :s.warn?`<div class="warn">${esc(s.warn)}${s.suggest?`<br>Bulunan: <b>${esc(s.suggest)}</b>`:''}</div><div class="row">${s.suggest?'<button class="primary" data-a="ok">Evet, bu</button>':''}<a class="btn" href="${look}" target="_blank" rel="noopener">Haritada bak</a><button data-a="edit">Düzelt</button><button data-a="del">Sil</button></div>`
   :`<div class="row"><a class="btn primary" href="${nav}" target="_blank" rel="noopener">Yol tarifi</a></div><div class="row"><button data-a="done">Teslim edildi</button><button data-a="none">Evde yok</button><button data-a="edit">Düzelt</button></div>`;
   return `<div class="card ${s.warn&&!s.state?'bad':''} ${s.state?'done':''}" data-id="${esc(s.id)}"><div class="stop"><div class="num">${s.warn&&!s.state?'!':i}</div><div class="addr">${esc(s.text)}${s.state?`<div class="note">${s.state==='done'?'Teslim edildi':'Evde yok'}</div>`:''}</div></div>${body}</div>`;
 }
@@ -142,11 +165,13 @@ $('list').onclick=async e=>{
   if(a==='done'||a==='none')s.state=a;
   if(a==='undo')s.state='';
   if(a==='del')stops=stops.filter(x=>x!==s);
-  if(a==='ok'){s.warn='';known[key(s.text)]={lat:s.lat,lon:s.lon}}
+  if(a==='ok'){s.text=s.suggest;s.warn=s.suggest='';known[key(s.text)]={lat:s.lat,lon:s.lon}}
   if(a==='edit'){const t=prompt('Adresi düzelt',s.text);if(t&&t.trim()){s.text=t.trim();delete known[key(s.text)];busy=true;render();await lookup(s);busy=false}}
   save();render();
 };
 render();
+// Daha önce bulunamayan adresleri yeniden dene
+(async()=>{const again=stops.filter(s=>!s.state&&s.warn&&s.lat==null);if(!again.length)return;busy=true;render();for(const s of again){await lookup(s);save();render();await wait(1100)}busy=false;render()})();
 </script>
 </body>
 </html>
