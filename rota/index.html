@@ -8,6 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="apple-touch-icon" href="icon.png">
 <title>Rota</title>
+<link rel="stylesheet" href="leaflet.css">
 <style>
 :root{--bg:#f2f2f7;--card:#fff;--tx:#111114;--sub:#6c6c72;--line:#e3e3e8;--acc:#0066d6;--ok:#1d7f3b;--bad:#c9251d;--badbg:#fdecea}
 @media(prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--tx:#f5f5f7;--sub:#9b9ba1;--line:#2e2e31;--acc:#3b9bff;--ok:#3fd066;--bad:#ff6961;--badbg:#3a1a19}}
@@ -31,6 +32,20 @@ button:disabled{opacity:.45}
 h2{font-size:20px;margin:22px 0 10px}
 .done .num{background:var(--ok)}.done .addr{color:var(--sub)}
 [hidden]{display:none!important}
+#start{width:100%;background:var(--ok);color:#fff;min-height:56px;margin-bottom:12px;font-size:18px}
+#drive{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;background:var(--bg)}
+#mapwrap{flex:1;position:relative;min-height:0}#map{position:absolute;inset:0 0 18px 0}
+.top{position:absolute;z-index:1000;top:calc(env(safe-area-inset-top) + 10px);left:12px;right:12px;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;pointer-events:none}
+.top>*{pointer-events:auto;background:var(--card);box-shadow:0 4px 16px #0003;border-radius:22px}
+.top .count{padding:13px 16px;font-weight:600;font-size:15px}.top button{flex:0;white-space:nowrap}
+.stats{width:100%;display:grid;grid-template-columns:repeat(3,1fr);text-align:center;padding:10px;font-size:13px;color:var(--sub)}
+.stats b{display:block;font-size:21px;color:var(--tx)}
+.sheet{background:var(--card);border-radius:22px 22px 0 0;margin-top:-18px;position:relative;z-index:1000;padding:16px 18px calc(env(safe-area-inset-bottom) + 14px)}
+.sheet h2{margin:4px 0 0;font-size:25px}.sheet .note b{color:var(--acc)}
+.tag{margin-top:8px;flex:none;display:inline-flex;min-height:44px;background:#fff4d6;color:#7a5200;font-size:14px}
+.main{background:var(--ok);color:#fff;min-height:60px;font-size:18px}.fail{color:var(--bad)}
+.pin{display:flex;align-items:center;justify-content:center;border-radius:50%;background:#1c1c1e;color:#fff;border:3px solid #fff;font:700 12px system-ui}
+.pin.cur{background:#0a84ff;font-size:15px}
 </style>
 </head>
 <body>
@@ -42,7 +57,16 @@ h2{font-size:20px;margin:22px 0 10px}
   <div class="note" id="status" role="status"></div>
 </div>
 <div class="row" style="margin:0 0 12px"><button id="sort" class="primary">Rotayı sırala</button><button id="clear">Listeyi temizle</button></div>
+<button id="start" hidden>Dağıtıma başla</button>
 <div id="list"></div>
+<div id="drive" hidden>
+  <div id="mapwrap"><div id="map"></div>
+    <div class="top"><div class="count" id="count"></div><button id="undo" hidden>Geri al</button><button id="back">☰ Liste</button>
+      <div class="stats"><span><b id="rate">—</b>paket/saat</span><span><b id="left">0</b>kalan</span><span><b id="finish">—</b>tahmini bitiş</span></div></div>
+  </div>
+  <div class="sheet" id="sheet"></div>
+</div>
+<script src="leaflet.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -155,6 +179,7 @@ function render(){
   $('summary').textContent=stops.length?`${open.length} durak · ${bad.length} kontrol · ${done.length} bitti`:'Henüz durak yok';
   $('list').innerHTML=(bad.length?'<h2>Kontrol et</h2>'+bad.map(card).join(''):'')+(open.length?'<h2>Sıradaki</h2>'+open.map((s,i)=>card(s,i+1)).join(''):'')+(done.length?'<h2>Bitenler</h2>'+done.map((s,i)=>card(s,i+1)).join(''):'');
   $('add').disabled=$('sort').disabled=$('clear').disabled=busy;
+  $('start').hidden=busy||!queue().length;
 }
 $('add').onclick=()=>{const l=$('input').value.split('\n').map(x=>x.trim()).filter(Boolean);if(l.length){$('input').value='';addLines(l)}};
 $('sort').onclick=sortRoute;
@@ -169,6 +194,75 @@ $('list').onclick=async e=>{
   if(a==='edit'){const t=prompt('Adresi düzelt',s.text);if(t&&t.trim()){s.text=t.trim();delete known[key(s.text)];busy=true;render();await lookup(s);busy=false}}
   save();render();
 };
+// ---- Dağıtım ekranı ----
+const queue=()=>stops.filter(s=>!s.state&&!s.warn&&s.lat!=null);
+const pk=s=>s.pk||1;
+let map,layer,me=null,watch=null,last=null,lock=null,pressed=0;
+const hm=t=>new Date(t).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
+// Tahmin: kuş uçuşu x1,3 yol payı, şehir içi ortalama 20 km/sa; canlı trafik yok
+const leg=(a,b)=>{const km=dist(a,b)*1.3;return{km,min:Math.max(1,Math.round(km/20*60))}};
+// Hız: bugün teslim edilenler; 20 dakikadan uzun aralar mola sayılır
+function pace(now){
+  const day=new Date(now).toDateString();
+  const d=stops.filter(s=>s.state==='done'&&s.at&&new Date(s.at).toDateString()===day).sort((a,b)=>a.at-b.at);
+  let ms=0,n=0;for(let i=1;i<d.length;i++){ms+=Math.min(d[i].at-d[i-1].at,12e5);n+=pk(d[i])}
+  return d.length>=3&&ms>6e4?n/(ms/36e5):0;
+}
+function drive(fit){
+  if($('drive').hidden)return;
+  const q=queue(),cur=q[0],now=Date.now(),sum=a=>a.reduce((n,s)=>n+pk(s),0);
+  const done=sum(stops.filter(s=>s.state==='done')),remain=sum(q),rate=pace(now);
+  $('count').textContent=`${done} / ${sum(stops)} teslim`;
+  $('left').textContent=remain;
+  $('rate').textContent=rate?Math.round(rate):'—';
+  $('finish').textContent=rate&&remain?hm(now+remain/rate*36e5):'—';
+  $('undo').hidden=!last;
+  layer.clearLayers();
+  if(me)L.circleMarker([me.lat,me.lon],{radius:8,color:'#fff',weight:3,fillColor:'#0a84ff',fillOpacity:1}).addTo(layer);
+  if(q.length)L.polyline([...(me?[me]:[]),...q.slice(0,15)].map(p=>[p.lat,p.lon]),{color:'#0a84ff',weight:4}).addTo(layer);
+  const base=stops.filter(s=>s.state).length;
+  for(let i=q.length-1;i>=0;i--){
+    const s=q[i],ll=[s.lat,s.lon];
+    if(i<15){const z=i?28:40;L.marker(ll,{zIndexOffset:1000-i,icon:L.divIcon({className:'pin'+(i?'':' cur'),html:String(base+i+1),iconSize:[z,z]})}).addTo(layer)}
+    else L.circleMarker(ll,{radius:5,color:'#1c1c1e',fillOpacity:.8}).addTo(layer);
+  }
+  if(!cur){$('sheet').innerHTML='<h2>Rota bitti</h2><div class="note">Sırada durak kalmadı.</div>';return}
+  const g=me?leg(me,cur):null,parts=cur.text.split(',');
+  const nav='https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination='+cur.lat+','+cur.lon;
+  $('sheet').innerHTML=`<div class="note">Sıradaki · ${base+1}. durak${g?` · <b>${g.min} dk</b> · ${g.km<1?Math.round(g.km*100)*10+' m':g.km.toFixed(1)+' km'} · varış ${hm(now+g.min*6e4)}`:' · konum bekleniyor'}</div>
+  <h2>${esc(parts[0])}</h2><div class="note">${esc(parts.slice(1).join(',').trim())}</div>
+  <button class="tag" data-d="note">${pk(cur)} paket · ${esc(cur.note||'yeri ekle')}</button>
+  <div class="row"><a class="btn" href="${nav}" target="_blank" rel="noopener">Yol tarifi</a><button class="fail" data-d="none">Teslim edilemedi</button></div>
+  <div class="row"><button class="main" data-d="done">Teslim edildi → Sıradaki</button></div>`;
+  map.invalidateSize();
+  if(fit){const p=[[cur.lat,cur.lon]];if(me)p.push([me.lat,me.lon]);map.fitBounds(p,{paddingTopLeft:[50,170],paddingBottomRight:[50,60],maxZoom:17,animate:false})}
+}
+async function openDrive(){
+  $('drive').hidden=false;document.body.style.overflow='hidden';
+  if(!map){
+    map=L.map('map',{zoomControl:false}).setView([52.52,13.405],12);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+    layer=L.layerGroup().addTo(map);
+  }
+  drive(true);
+  if(navigator.geolocation)watch=navigator.geolocation.watchPosition(p=>{const first=!me;me={lat:p.coords.latitude,lon:p.coords.longitude};drive(first)},()=>{},{enableHighAccuracy:true});
+  try{lock=await navigator.wakeLock.request('screen')}catch{}
+}
+$('start').onclick=openDrive;
+$('back').onclick=()=>{$('drive').hidden=true;document.body.style.overflow='';if(watch!=null)navigator.geolocation.clearWatch(watch);watch=null;me=null;lock?.release().catch(()=>{});render()};
+$('undo').onclick=()=>{if(!last)return;last.state='';delete last.at;last=null;save();render();drive(true)};
+$('sheet').onclick=e=>{
+  const b=e.target.closest('button[data-d]');if(!b)return;
+  const cur=queue()[0],a=b.dataset.d;if(!cur)return;
+  if(a==='note'){
+    const t=prompt('Paket sayısı ve yeri (örnek: 2 bagaj sol arka)',pk(cur)+' '+(cur.note||''));
+    if(t==null)return;const m=t.trim().match(/^(\d{1,2})(?:\s+|$)(.*)$/);
+    cur.pk=m?Math.max(1,+m[1]):pk(cur);cur.note=(m?m[2]:t).trim();save();drive();return;
+  }
+  if(Date.now()-pressed<700)return;pressed=Date.now(); // yanlışlıkla çift dokunma
+  cur.state=a;cur.at=Date.now();last=cur;save();render();drive(true);
+};
+document.addEventListener('visibilitychange',async()=>{if(!document.hidden&&!$('drive').hidden){drive();try{lock=await navigator.wakeLock.request('screen')}catch{}}});
 render();
 // Daha önce bulunamayan adresleri yeniden dene
 (async()=>{const again=stops.filter(s=>!s.state&&s.warn&&s.lat==null);if(!again.length)return;busy=true;render();for(const s of again){await lookup(s);save();render();await wait(1100)}busy=false;render()})();
